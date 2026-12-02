@@ -14,7 +14,6 @@
     canvas#faceCanvas {
       display: block; width: 100%; height: 100%;
     }
-    /* 상단 컨트롤 바 */
     #topBar {
       position: fixed; top: 14px; left: 16px; right: 16px;
       display: flex; justify-content: space-between; align-items: center;
@@ -26,7 +25,6 @@
       color: #fff; border: 2px solid rgba(255,255,255,0.25);
       border-radius: 999px; padding: 10px 18px;
       font-size: 16px; font-weight: bold; cursor: pointer;
-      backdrop-filter: blur(4px);
     }
     .pill-btn:active { transform: scale(0.96); }
     #statusBadge {
@@ -45,7 +43,6 @@
       max-width: 90%; padding: 10px 18px; border-radius: 18px;
       word-break: keep-all; text-align: center;
       box-shadow: 0 4px 12px rgba(0,0,0,0.3);
-      transition: opacity 0.4s ease;
     }
     #userBubble {
       background: rgba(20, 20, 20, 0.78); color: #e0e0e0;
@@ -56,7 +53,7 @@
       font-size: 22px; font-weight: bold; line-height: 1.35; display: none;
     }
 
-    /* 모달 공통 */
+    /* 모달 */
     .modal-backdrop {
       position: fixed; inset: 0; background: rgba(0,0,0,0.75);
       display: none; justify-content: center; align-items: center; z-index: 50;
@@ -90,7 +87,6 @@
     .btn-secondary { background: #37474f; color: #fff; }
     .btn-danger { background: #c62828; color: #fff; }
 
-    /* 부모용 로그 리스트 */
     .log-list {
       background: #121714; border-radius: 10px; padding: 12px;
       max-height: 55vh; overflow-y: auto; margin-top: 10px;
@@ -116,14 +112,13 @@
     <div id="aiBubble" class="bubble"></div>
   </div>
 
-  <!-- 숨김 카메라 엘리먼트 -->
   <video id="hiddenVideo" autoplay playsinline muted></video>
   <canvas id="motionCanvas" width="64" height="48"></canvas>
 
   <!-- 설정 모달 -->
   <div id="settingsModal" class="modal-backdrop">
     <div class="modal-card" onclick="event.stopPropagation()">
-      <h2>⚙ 크리퍼 AI 설정</h2>
+      <h2>⚙ 크리퍼 AI 설정 (초저지연 모드)</h2>
 
       <div class="form-group">
         <label>Gemini API 키 (태블릿 브라우저에만 저장됨)</label>
@@ -171,12 +166,12 @@
 
       <div class="form-group">
         <label>성격 및 말투 지시문</label>
-        <textarea id="cfgPersona" rows="3">너는 마인크래프트 크리퍼 모양의 다정하고 유쾌한 로봇 친구야. 초등학생 눈높이에 맞춰 짧고 재미있게 한국어로 대답해. 이모지나 특수기호는 말로 읽지 마.</textarea>
+        <textarea id="cfgPersona" rows="3">너는 마인크래프트 크리퍼 모양의 다정하고 유쾌한 로봇 친구야. 초등학생 눈높이에 맞춰 군더더기 없이 1~2문장으로 아주 빠르고 재미있게 한국어로 대답해. 이모지나 특수기호는 절대 쓰지 마.</textarea>
       </div>
 
       <div class="check-row">
         <input type="checkbox" id="cfgSearch" />
-        <label for="cfgSearch">구글 검색 사용 (오류 1011 발생 시 자동 해제됨)</label>
+        <label for="cfgSearch">구글 검색 사용 (체크 해제 시 응답 속도가 더 빠름)</label>
       </div>
       <div class="check-row">
         <input type="checkbox" id="cfgGreetCam" />
@@ -225,7 +220,7 @@ const DEFAULT_CFG = {
   child2: '아들(아이2)',
   city: '청주시',
   pin: '0000',
-  persona: '너는 마인크래프트 크리퍼 모양의 다정하고 유쾌한 로봇 친구야. 초등학생 눈높이에 맞춰 2~3문장 이내로 짧고 재미있게 한국어로 대답해.',
+  persona: '너는 마인크래프트 크리퍼 모양의 다정하고 유쾌한 로봇 친구야. 초등학생 눈높이에 맞춰 군더더기 없이 1~2문장으로 아주 빠르고 재미있게 한국어로 대답해. 이모지나 특수기호는 절대 쓰지 마.',
   useSearch: false,
   greetCam: false,
   visionCam: false,
@@ -242,7 +237,6 @@ let analyser = null;
 let nextPlayTime = 0;
 let activeSources = [];
 
-// 타이머 및 플래그
 let lastActivityTime = Date.now();
 let blinkTimer = 0;
 let isBlinking = false;
@@ -257,9 +251,8 @@ let visionStopTimer = null;
 let motionInterval = null;
 let prevGrayFrame = null;
 let motionStreak = 0;
-let retryFlags = { disableSearch: false, disableLang: false };
+let retryFlags = { disableSearch: false, disableLang: false, disableVad: false };
 
-// 외부 데이터 캐시
 let cachedWeatherText = '';
 let cachedMealText = '';
 
@@ -308,7 +301,6 @@ function appendHistory(role, text) {
   const list = loadHistory();
   const now = new Date();
   const stamp = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')} ${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
-  // 직전 항목이 같은 화자면 이어붙이기
   if (list.length > 0 && list[list.length - 1].role === role && (Date.now() - (list[list.length - 1].ts || 0) < 8000)) {
     list[list.length - 1].text += ' ' + clean;
     list[list.length - 1].ts = Date.now();
@@ -320,14 +312,15 @@ function appendHistory(role, text) {
 }
 
 function buildMemoryPrompt() {
-  const list = loadHistory().slice(-60);
-  if (list.length === 0) return '아직 이전 대화 기록이 없습니다. 반갑게 첫인사를 나누세요.';
+  // 최근 30줄(최대 2500자)로 경량화하여 모델 첫 토큰 생성 속도 향상
+  const list = loadHistory().slice(-30);
+  if (list.length === 0) return '아직 이전 대화 기록이 없습니다.';
   let lines = [];
   let totalLen = 0;
   for (let i = list.length - 1; i >= 0; i--) {
     const item = list[i];
     const line = `[${item.time}] ${item.role === 'user' ? '아이' : '크리퍼'}: ${item.text}`;
-    if (totalLen + line.length > 5000) break;
+    if (totalLen + line.length > 2500) break;
     lines.unshift(line);
     totalLen += line.length;
   }
@@ -335,7 +328,7 @@ function buildMemoryPrompt() {
 }
 
 /* =========================================================
- * 3. 날씨 (Open-Meteo) & 새터초등학교 급식 (NEIS)
+ * 3. 날씨 & 새터초등학교 급식 (백그라운드 비동기 조회)
  * ========================================================= */
 async function fetchWeather() {
   const city = (cfg.city || '청주시').trim();
@@ -363,9 +356,8 @@ async function fetchWeather() {
         cachedWeatherText = `[${name} 날씨] 현재 ${w.current.temperature_2m}°C(${codeMap(w.current.weather_code)}), 오늘 최고 ${w.daily.temperature_2m_max[0]}°C / 최저 ${w.daily.temperature_2m_min[0]}°C(${codeMap(w.daily.weather_code[0])}), 내일 최고 ${w.daily.temperature_2m_max[1]}°C / 최저 ${w.daily.temperature_2m_min[1]}°C(${codeMap(w.daily.weather_code[1])}).`;
         return;
       }
-    } catch (e) { console.warn('날씨 조회 실패:', e); }
+    } catch {}
   }
-  cachedWeatherText = '날씨 정보를 가져오지 못했습니다.';
 }
 
 async function fetchSchoolMeals() {
@@ -378,39 +370,37 @@ async function fetchSchoolMeals() {
     const res = await fetch(url);
     const data = await res.json();
     const rows = data?.mealServiceDietInfo?.[1]?.row;
-    if (!rows || rows.length === 0) {
-      cachedMealText = '향후 5일간 등록된 새터초등학교 급식 정보가 없습니다(주말/방학 등).';
-      return;
-    }
+    if (!rows || rows.length === 0) return;
     const formatted = rows.map(r => {
       const ymd = r.MLSV_YMD;
       const dateStr = `${ymd.slice(4,6)}월 ${ymd.slice(6,8)}일`;
       const cleanMenu = r.DDISH_NM
         .replace(/<br\/>/gi, ', ')
-        .replace(/\([0-9.]+\)/g, '') // 알레르기 번호 제거
+        .replace(/\([0-9.]+\)/g, '')
         .replace(/\s+/g, ' ')
         .trim();
       return `- ${dateStr}: ${cleanMenu}`;
     }).join('\n');
     cachedMealText = `[충북 청주 새터초등학교 점심 급식]\n${formatted}`;
-  } catch (e) {
-    console.warn('급식 조회 실패:', e);
-    cachedMealText = '급식 정보를 불러오지 못했습니다.';
-  }
+  } catch {}
 }
 
+// 페이지 열릴 때 미리 백그라운드 로딩
+Promise.all([fetchWeather(), fetchSchoolMeals()]);
+
 /* =========================================================
- * 4. Gemini Live API WebSocket 연결 및 오디오 처리
+ * 4. Gemini Live API WebSocket 연결 (초저지연 설정)
  * ========================================================= */
 function buildSystemInstruction() {
   const childName = cfg.activeChild === 1 ? cfg.child1 : cfg.child2;
   return [
     cfg.persona,
-    `지금 대화하는 아이의 이름은 "${childName}"입니다. 다정하게 이름을 불러주세요.`,
-    `[안전 규칙] 아이가 집 주소, 아파트 동·호수, 부모님 전화번호, 비밀번호 같은 개인정보를 말하려고 하면 "그런 중요한 비밀은 우리 둘만 알고 있자!"라며 다정하게 말리고 다른 주제로 돌리세요.`,
-    `[실시간 생활 정보]\n${cachedWeatherText}\n${cachedMealText}`,
-    `[지난 대화 기억 (자연스럽게 이어서 대화하세요)]\n${buildMemoryPrompt()}`
-  ].join('\n\n');
+    `대화 상대 아이 이름: "${childName}".`,
+    `[안전] 주소·전화번호·비밀번호 등 개인정보는 말하지 않도록 다정하게 돌리세요.`,
+    cachedWeatherText,
+    cachedMealText,
+    `[최근 대화]\n${buildMemoryPrompt()}`
+  ].filter(Boolean).join('\n\n');
 }
 
 async function startConversation(isAutoGreet = false) {
@@ -422,28 +412,34 @@ async function startConversation(isAutoGreet = false) {
   if (ws) return;
 
   lastActivityTime = Date.now();
-  setState('connecting', '연결하는 중...');
+  setState('connecting', '빠르게 연결 중...');
   requestWakeLock();
 
-  // 날씨와 급식 병렬 조회
-  await Promise.all([fetchWeather(), fetchSchoolMeals()]);
+  // 기다리지 않고 백그라운드 최신화
+  Promise.all([fetchWeather(), fetchSchoolMeals()]);
 
-  // AudioContext 준비 (사용자 제스처 이후 실행)
   if (!audioCtx) {
-    audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 24000 });
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)({
+      sampleRate: 24000,
+      latencyHint: 'interactive'
+    });
   }
   if (audioCtx.state === 'suspended') await audioCtx.resume();
 
   if (!analyser) {
     analyser = audioCtx.createAnalyser();
-    analyser.fftSize = 256;
+    analyser.fftSize = 128;
     analyser.connect(audioCtx.destination);
   }
 
-  // 마이크 획득
   try {
     micStream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+      audio: {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+        channelCount: 1
+      }
     });
   } catch (err) {
     setState('error', '마이크 권한이 거부되었거나 HTTPS 주소가 아닙니다.');
@@ -470,6 +466,20 @@ async function startConversation(isAutoGreet = false) {
         outputAudioTranscription: {}
       }
     };
+
+    // 말끝 감지(VAD) 민감도 높임 -> 말 멈춘 후 0.25초 만에 즉시 응답 개시
+    if (!retryFlags.disableVad) {
+      setupMsg.setup.realtimeInputConfig = {
+        automaticActivityDetection: {
+          disabled: false,
+          startOfSpeechSensitivity: 'START_SENSITIVITY_HIGH',
+          endOfSpeechSensitivity: 'END_SENSITIVITY_HIGH',
+          prefixPaddingMs: 100,
+          silenceDurationMs: 250
+        }
+      };
+    }
+
     if (!retryFlags.disableLang) {
       setupMsg.setup.generationConfig.speechConfig.languageCode = 'ko-KR';
     }
@@ -488,13 +498,13 @@ async function startConversation(isAutoGreet = false) {
     try { msg = JSON.parse(rawText); } catch { return; }
 
     if (msg.setupComplete) {
-      retryFlags = { disableSearch: false, disableLang: false };
+      retryFlags = { disableSearch: false, disableLang: false, disableVad: false };
       setState('listening', '듣고 있어요! 말해보세요');
       startMicStreaming();
 
       if (isAutoGreet) {
         ws.send(JSON.stringify({
-          realtimeInput: { text: '아이가 가까이 다가왔어! 반갑게 이름을 부르며 먼저 인사해줘.' }
+          realtimeInput: { text: '아이가 가까이 다가왔어! 반갑게 이름을 부르며 짧게 먼저 인사해줘.' }
         }));
         resetGreetSilenceTimer();
       }
@@ -528,7 +538,7 @@ async function startConversation(isAutoGreet = false) {
       if (sc.turnComplete) {
         setTimeout(() => {
           if (appState === 'speaking') setState('listening', '듣고 있어요!');
-        }, 400);
+        }, 200);
       }
     }
   };
@@ -540,9 +550,14 @@ async function startConversation(isAutoGreet = false) {
   ws.onclose = (ev) => {
     const code = ev.code;
     cleanupConnection();
-    // 1011 / 1007 자동 복구 재시도
+    // 모델이 특정 옵션을 거부할 경우 자동 폴백 재연결
     if (code === 1011 && cfg.useSearch && !retryFlags.disableSearch) {
       retryFlags.disableSearch = true;
+      startConversation(isAutoGreet);
+      return;
+    }
+    if ((code === 1007 || code === 1011) && !retryFlags.disableVad) {
+      retryFlags.disableVad = true;
       startConversation(isAutoGreet);
       return;
     }
@@ -581,39 +596,39 @@ function cleanupConnection() {
 }
 
 /* =========================================================
- * 5. 마이크 16kHz PCM 전송 & 24kHz PCM 재생
+ * 5. 저지연 마이크 16kHz PCM 스트리밍 (30ms 패킷) & 24kHz 재생
  * ========================================================= */
 function startMicStreaming() {
   if (!audioCtx || !micStream) return;
   const source = audioCtx.createMediaStreamSource(micStream);
-  const bufferSize = 4096;
+  // 버퍼 크기를 4096 -> 1024로 축소하여 지연 최소화
+  const bufferSize = 1024;
   micProcessor = audioCtx.createScriptProcessor(bufferSize, 1, 1);
 
   let pcmAccumulator = [];
   const targetRate = 16000;
   const ratio = audioCtx.sampleRate / targetRate;
+  // 480 샘플 = 16kHz 기준 정확히 30ms 분량
+  const chunkSamples = 480;
 
   micProcessor.onaudioprocess = (e) => {
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
     const input = e.inputBuffer.getChannelData(0);
 
-    // 간단한 볼륨 체크로 무반응 타이머 갱신
     let sum = 0;
-    for (let i = 0; i < input.length; i++) sum += input[i] * input[i];
-    if (Math.sqrt(sum / input.length) > 0.02) {
+    for (let i = 0; i < input.length; i += 4) sum += input[i] * input[i];
+    if (Math.sqrt(sum / (input.length / 4)) > 0.02) {
       lastActivityTime = Date.now();
       clearTimeout(greetSilenceTimer);
     }
 
-    // 다운샘플링 (현재 샘플레이트 -> 16kHz)
     for (let i = 0; i < input.length; i += ratio) {
       const sample = Math.max(-1, Math.min(1, input[Math.floor(i)]));
       pcmAccumulator.push(sample < 0 ? sample * 0x8000 : sample * 0x7FFF);
     }
 
-    // 약 100ms(1600샘플)마다 전송
-    if (pcmAccumulator.length >= 1600) {
-      const int16 = new Int16Array(pcmAccumulator.splice(0, 1600));
+    while (pcmAccumulator.length >= chunkSamples) {
+      const int16 = new Int16Array(pcmAccumulator.splice(0, chunkSamples));
       const base64 = arrayBufferToBase64(int16.buffer);
       ws.send(JSON.stringify({
         realtimeInput: {
@@ -661,12 +676,11 @@ function stopAudioPlayback() {
 }
 
 /* =========================================================
- * 6. 자막 처리 및 카메라 트리거 (인사 & 모습 보기)
+ * 6. 자막 처리 및 카메라 트리거
  * ========================================================= */
 const VISION_KEYWORDS = ['모습', '어때', '이거', '보여', '얼굴', '입고', '들고', '옷', '머리', '생겼'];
 
 function handleUserTranscription(text) {
-  // 한글, 영문, 숫자, 공백, 일반 문장부호 외 엉뚱한 언어 문자 필터링
   const validPattern = /^[가-힣ㄱ-ㅎㅏ-ㅣa-zA-Z0-9\s.,?!~'"()\-]+$/;
   if (!validPattern.test(text)) return;
 
@@ -678,9 +692,8 @@ function handleUserTranscription(text) {
   el.textContent = text;
   el.style.display = 'block';
   clearTimeout(userCaptionTimer);
-  userCaptionTimer = setTimeout(() => { el.style.display = 'none'; }, 5000);
+  userCaptionTimer = setTimeout(() => { el.style.display = 'none'; }, 4500);
 
-  // "내 모습 어때?" 카메라 보기 트리거
   if (cfg.visionCam && VISION_KEYWORDS.some(kw => text.includes(kw))) {
     triggerVisionBurst();
   }
@@ -697,17 +710,16 @@ function handleAiTranscription(text) {
   aiCaptionTimer = setTimeout(() => {
     el.style.display = 'none';
     el.textContent = '';
-  }, 6500);
+  }, 6000);
 }
 
 function resetGreetSilenceTimer() {
   clearTimeout(greetSilenceTimer);
   greetSilenceTimer = setTimeout(() => {
     if (ws) stopConversation(false);
-  }, 30000); // 30초 침묵 시 종료
+  }, 30000);
 }
 
-// 카메라 초기화 및 움직임 감지 (가까이 오면 먼저 인사)
 async function setupCameraLoop() {
   clearInterval(motionInterval);
   const video = document.getElementById('hiddenVideo');
@@ -728,10 +740,7 @@ async function setupCameraLoop() {
       video.srcObject = stream;
       await video.play();
     }
-  } catch (e) {
-    console.warn('카메라 접근 실패:', e);
-    return;
-  }
+  } catch { return; }
 
   if (cfg.greetCam) {
     motionInterval = setInterval(() => {
@@ -750,7 +759,6 @@ async function setupCameraLoop() {
       if (prevGrayFrame) {
         let diffPixels = 0;
         for (let i = 0; i < gray.length; i++) {
-          // 조명 밝기 변화 보정 후 차이 계산
           const normCur = gray[i] - avg;
           if (Math.abs(normCur - prevGrayFrame[i]) > 28) diffPixels++;
         }
@@ -768,11 +776,10 @@ async function setupCameraLoop() {
       }
       prevGrayFrame = new Float32Array(gray.length);
       for (let i = 0; i < gray.length; i++) prevGrayFrame[i] = gray[i] - avg;
-    }, 600);
+    }, 700);
   }
 }
 
-// 8초간 0.7초마다 JPEG 전송 ("내 모습 어때?")
 function triggerVisionBurst() {
   stopVisionBurst();
   const video = document.getElementById('hiddenVideo');
@@ -818,17 +825,14 @@ resizeCanvas();
 function drawFace(ts) {
   const w = canvas.width;
   const h = canvas.height;
-  // 하단 24%는 자막 영역이므로 얼굴 중심을 위쪽 76% 중앙에 배치
   const faceH = h * 0.76;
   const cx = w / 2;
   const cy = faceH / 2 + 10;
   const unit = Math.min(w, faceH) * 0.14;
 
-  // 배경색 (상태별 미세 변화)
   ctx.fillStyle = appState === 'sleeping' ? '#0d2b12' : (appState === 'error' ? '#5d1919' : '#2e7d32');
   ctx.fillRect(0, 0, w, h);
 
-  // 크리퍼 픽셀 격자 질감 은은하게 추가
   ctx.fillStyle = 'rgba(0, 0, 0, 0.08)';
   const grid = Math.max(24, Math.floor(unit * 0.6));
   for (let gx = 0; gx < w; gx += grid) {
@@ -837,13 +841,11 @@ function drawFace(ts) {
     }
   }
 
-  // 5분 무반응 체크 -> 잠자기 전환
   if (appState !== 'sleeping' && (Date.now() - lastActivityTime > 300000)) {
     if (ws) stopConversation(true);
     else setState('sleeping', '쿨쿨 잠자는 중... (터치하면 깨어나요)');
   }
 
-  // 눈 깜빡임 타이밍
   if (appState === 'idle' || appState === 'listening') {
     if (!isBlinking && ts - blinkTimer > 3200 + Math.random() * 2000) {
       isBlinking = true;
@@ -856,21 +858,19 @@ function drawFace(ts) {
     isBlinking = false;
   }
 
-  // 말하는 중 입 크기 계산 (AnalyserNode)
   if (appState === 'speaking' && analyser) {
     const arr = new Uint8Array(analyser.frequencyBinCount);
     analyser.getByteFrequencyData(arr);
     let vol = 0;
-    for (let i = 0; i < 20; i++) vol += arr[i];
-    mouthOpen = Math.min(1, (vol / 20) / 90);
+    for (let i = 0; i < 16; i++) vol += arr[i];
+    mouthOpen = Math.min(1, (vol / 16) / 85);
   } else {
     mouthOpen *= 0.7;
   }
 
   ctx.save();
-  // 듣는 중 고개 갸웃
   const targetTilt = appState === 'listening' ? 0.06 : 0;
-  headTilt += (targetTilt - headTilt) * 0.1;
+  headTilt += (targetTilt - headTilt) * 0.12;
   ctx.translate(cx, cy);
   ctx.rotate(headTilt);
 
@@ -879,7 +879,6 @@ function drawFace(ts) {
   const eyeSize = unit * 1.15;
 
   if (appState === 'sleeping') {
-    // 잠자는 표정 (- - 감은 눈 + 숨쉬는 작은 입 + z Z z)
     ctx.fillStyle = '#08140a';
     ctx.fillRect(-eyeOffsetX - eyeSize/2, eyeOffsetY, eyeSize, eyeSize * 0.22);
     ctx.fillRect(eyeOffsetX - eyeSize/2, eyeOffsetY, eyeSize, eyeSize * 0.22);
@@ -887,14 +886,12 @@ function drawFace(ts) {
     const breath = Math.sin(ts / 600) * 6;
     ctx.fillRect(-unit * 0.4, unit * 0.85, unit * 0.8, unit * 0.35 + breath);
 
-    // 떠오르는 z Z z
     ctx.fillStyle = '#a5d6a7';
     ctx.font = `bold ${Math.floor(unit * 0.45)}px sans-serif`;
     const floatY = (ts / 40) % 60;
     ctx.fillText('z', eyeOffsetX + unit * 0.7, eyeOffsetY - floatY * 0.5);
     ctx.fillText('Z', eyeOffsetX + unit * 1.1, eyeOffsetY - unit * 0.5 - floatY);
   } else if (appState === 'connecting') {
-    // 연결 중 점 3개
     ctx.fillStyle = '#111';
     for (let i = -1; i <= 1; i++) {
       const bounce = Math.sin(ts / 200 + i) * 10;
@@ -903,7 +900,6 @@ function drawFace(ts) {
       ctx.fill();
     }
   } else if (appState === 'speaking') {
-    // 말하는 중 (^ ^ 눈웃음 + 분홍 볼 + 소리 크기에 맞춰 열리는 크리퍼 입)
     ctx.strokeStyle = '#111';
     ctx.lineWidth = unit * 0.26;
     ctx.lineCap = 'square';
@@ -915,24 +911,19 @@ function drawFace(ts) {
       ctx.lineTo(ex + eyeSize * 0.45, eyeOffsetY + eyeSize * 0.25);
       ctx.stroke();
     }
-    // 분홍 볼
     ctx.fillStyle = 'rgba(255, 138, 128, 0.65)';
     ctx.fillRect(-eyeOffsetX - eyeSize * 0.4, eyeOffsetY + eyeSize * 0.65, eyeSize * 0.7, eyeSize * 0.32);
     ctx.fillRect(eyeOffsetX - eyeSize * 0.3, eyeOffsetY + eyeSize * 0.65, eyeSize * 0.7, eyeSize * 0.32);
 
-    // 크리퍼 입 + 움직이는 입속
     drawCreeperMouth(ctx, unit, mouthOpen);
   } else {
-    // 대기 / 듣는 중 / 오류
     const scaleY = isBlinking ? 0.12 : (appState === 'listening' ? 1.12 : 1.0);
     const lookUp = appState === 'listening' ? -unit * 0.15 : 0;
 
     ctx.fillStyle = '#111';
-    // 왼쪽·오른쪽 눈
     ctx.fillRect(-eyeOffsetX - eyeSize/2, eyeOffsetY + lookUp - (eyeSize * scaleY)/2, eyeSize, eyeSize * scaleY);
     ctx.fillRect(eyeOffsetX - eyeSize/2, eyeOffsetY + lookUp - (eyeSize * scaleY)/2, eyeSize, eyeSize * scaleY);
 
-    // 흰색 눈동자 반짝임 (듣는 중일 때 강조)
     if (!isBlinking) {
       ctx.fillStyle = '#fff';
       const pupil = appState === 'listening' ? eyeSize * 0.34 : eyeSize * 0.22;
@@ -940,7 +931,6 @@ function drawFace(ts) {
       ctx.fillRect(eyeOffsetX - eyeSize * 0.25, eyeOffsetY + lookUp - eyeSize * 0.25, pupil, pupil);
     }
 
-    // 입
     if (appState === 'listening') {
       ctx.fillStyle = '#111';
       ctx.fillRect(-unit * 0.45, unit * 0.75, unit * 0.9, unit * 0.55);
@@ -956,7 +946,6 @@ function drawFace(ts) {
 function drawCreeperMouth(ctx, unit, openRatio) {
   ctx.fillStyle = '#111';
   const my = unit * 0.45;
-  // 크리퍼 고유 ㄷ자 변형 입
   ctx.fillRect(-unit * 0.65, my, unit * 1.3, unit * 0.65);
   ctx.fillRect(-unit * 1.15, my + unit * 0.35, unit * 0.5, unit * 0.95);
   ctx.fillRect(unit * 0.65, my + unit * 0.35, unit * 0.5, unit * 0.95);
@@ -971,7 +960,7 @@ function drawCreeperMouth(ctx, unit, openRatio) {
 requestAnimationFrame(drawFace);
 
 /* =========================================================
- * 8. 사용자 입력 (터치, 키보드, 프로필 전환, 설정/부모 모달)
+ * 8. 사용자 입력 및 설정/부모 모달
  * ========================================================= */
 function setState(newState, badgeText) {
   appState = newState;
@@ -1056,7 +1045,6 @@ function clearCurrentHistory() {
   }
 }
 
-/* 부모용 대화 기록 모달 */
 function openParentLogs() {
   const inputPin = prompt('부모용 잠금 비밀번호(4자리)를 입력하세요:');
   if (inputPin !== cfg.pin) {
@@ -1098,7 +1086,7 @@ function clearAllHistory() {
 }
 
 /* =========================================================
- * 9. Wake Lock (화면 꺼짐 방지) 및 유틸리티
+ * 9. Wake Lock 및 유틸리티
  * ========================================================= */
 async function requestWakeLock() {
   try {
@@ -1123,7 +1111,6 @@ function base64ToUint8Array(base64) {
   return bytes;
 }
 
-// 초기 실행
 updateProfileButton();
 setupCameraLoop();
 </script>
