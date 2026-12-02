@@ -1,0 +1,1131 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>크리퍼 AI</title>
+  <style>
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background-color: #1b5e20;
+      font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif;
+    }
+    canvas#faceCanvas {
+      display: block; width: 100%; height: 100%;
+    }
+    /* 상단 컨트롤 바 */
+    #topBar {
+      position: fixed; top: 14px; left: 16px; right: 16px;
+      display: flex; justify-content: space-between; align-items: center;
+      pointer-events: none; z-index: 10;
+    }
+    .pill-btn {
+      pointer-events: auto;
+      background: rgba(0, 0, 0, 0.45);
+      color: #fff; border: 2px solid rgba(255,255,255,0.25);
+      border-radius: 999px; padding: 10px 18px;
+      font-size: 16px; font-weight: bold; cursor: pointer;
+      backdrop-filter: blur(4px);
+    }
+    .pill-btn:active { transform: scale(0.96); }
+    #statusBadge {
+      pointer-events: none;
+      background: rgba(0,0,0,0.35); color: #c8e6c9;
+      padding: 6px 14px; border-radius: 999px; font-size: 13px;
+    }
+
+    /* 자막 영역 (하단 24%) */
+    #captionBox {
+      position: fixed; bottom: 2.5%; left: 5%; right: 5%; height: 21%;
+      display: flex; flex-direction: column; justify-content: flex-end; align-items: center;
+      gap: 8px; pointer-events: none; z-index: 9;
+    }
+    .bubble {
+      max-width: 90%; padding: 10px 18px; border-radius: 18px;
+      word-break: keep-all; text-align: center;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+      transition: opacity 0.4s ease;
+    }
+    #userBubble {
+      background: rgba(20, 20, 20, 0.78); color: #e0e0e0;
+      font-size: 16px; display: none;
+    }
+    #aiBubble {
+      background: rgba(255, 255, 255, 0.95); color: #111;
+      font-size: 22px; font-weight: bold; line-height: 1.35; display: none;
+    }
+
+    /* 모달 공통 */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.75);
+      display: none; justify-content: center; align-items: center; z-index: 50;
+      padding: 16px;
+    }
+    .modal-card {
+      background: #1e2420; color: #f1f8e9;
+      width: 100%; max-width: 620px; max-height: 90vh;
+      border-radius: 16px; border: 2px solid #4caf50;
+      padding: 20px; overflow-y: auto;
+      user-select: text; -webkit-user-select: text;
+    }
+    .modal-card h2 { font-size: 20px; margin-bottom: 14px; color: #81c784; }
+    .form-group { margin-bottom: 12px; }
+    .form-group label { display: block; font-size: 13px; color: #aed581; margin-bottom: 4px; }
+    .form-group input, .form-group select, .form-group textarea {
+      width: 100%; padding: 10px; border-radius: 8px;
+      border: 1px solid #558b2f; background: #121714; color: #fff; font-size: 15px;
+    }
+    .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .check-row {
+      display: flex; align-items: center; gap: 10px; margin: 10px 0; font-size: 15px;
+    }
+    .check-row input { width: 20px; height: 20px; }
+    .btn-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+    .btn {
+      flex: 1; min-width: 110px; padding: 12px; border: none; border-radius: 10px;
+      font-size: 15px; font-weight: bold; cursor: pointer;
+    }
+    .btn-primary { background: #43a047; color: #fff; }
+    .btn-secondary { background: #37474f; color: #fff; }
+    .btn-danger { background: #c62828; color: #fff; }
+
+    /* 부모용 로그 리스트 */
+    .log-list {
+      background: #121714; border-radius: 10px; padding: 12px;
+      max-height: 55vh; overflow-y: auto; margin-top: 10px;
+      font-size: 14px; line-height: 1.5;
+    }
+    .log-item { border-bottom: 1px solid #2e3b32; padding: 6px 0; }
+    .log-time { font-size: 11px; color: #81c784; }
+    video#hiddenVideo, canvas#motionCanvas { display: none; }
+  </style>
+</head>
+<body>
+
+  <canvas id="faceCanvas"></canvas>
+
+  <div id="topBar">
+    <button id="profileBtn" class="pill-btn" onclick="switchProfile(event)">👧 아이 1</button>
+    <div id="statusBadge">화면을 터치하면 대화가 시작돼요</div>
+    <button id="settingsBtn" class="pill-btn" onclick="openSettings(event)">⚙ 설정</button>
+  </div>
+
+  <div id="captionBox">
+    <div id="userBubble" class="bubble"></div>
+    <div id="aiBubble" class="bubble"></div>
+  </div>
+
+  <!-- 숨김 카메라 엘리먼트 -->
+  <video id="hiddenVideo" autoplay playsinline muted></video>
+  <canvas id="motionCanvas" width="64" height="48"></canvas>
+
+  <!-- 설정 모달 -->
+  <div id="settingsModal" class="modal-backdrop">
+    <div class="modal-card" onclick="event.stopPropagation()">
+      <h2>⚙ 크리퍼 AI 설정</h2>
+
+      <div class="form-group">
+        <label>Gemini API 키 (태블릿 브라우저에만 저장됨)</label>
+        <input type="password" id="cfgApiKey" placeholder="AIzaSy..." />
+      </div>
+
+      <div class="row-2">
+        <div class="form-group">
+          <label>모델 이름</label>
+          <input type="text" id="cfgModel" value="gemini-3.1-flash-live-preview" />
+        </div>
+        <div class="form-group">
+          <label>목소리 (Voice)</label>
+          <select id="cfgVoice">
+            <option value="Aoede">Aoede (밝고 다정한 여성)</option>
+            <option value="Puck">Puck (활기찬 소년/장난꾸러기)</option>
+            <option value="Kore">Kore (차분한 여성)</option>
+            <option value="Charon">Charon (듬직한 남성)</option>
+            <option value="Fenrir">Fenrir (씩씩한 남성)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="row-2">
+        <div class="form-group">
+          <label>아이 1 이름 (버튼 표기)</label>
+          <input type="text" id="cfgChild1" placeholder="예: 시은" />
+        </div>
+        <div class="form-group">
+          <label>아이 2 이름 (버튼 표기)</label>
+          <input type="text" id="cfgChild2" placeholder="예: 유환" />
+        </div>
+      </div>
+
+      <div class="row-2">
+        <div class="form-group">
+          <label>우리 동네 (날씨 조회용)</label>
+          <input type="text" id="cfgCity" placeholder="예: 청주시" value="청주시" />
+        </div>
+        <div class="form-group">
+          <label>부모용 기록 잠금번호 (숫자 4자리)</label>
+          <input type="password" id="cfgPin" maxlength="4" placeholder="0000" value="0000" />
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label>성격 및 말투 지시문</label>
+        <textarea id="cfgPersona" rows="3">너는 마인크래프트 크리퍼 모양의 다정하고 유쾌한 로봇 친구야. 초등학생 눈높이에 맞춰 짧고 재미있게 한국어로 대답해. 이모지나 특수기호는 말로 읽지 마.</textarea>
+      </div>
+
+      <div class="check-row">
+        <input type="checkbox" id="cfgSearch" />
+        <label for="cfgSearch">구글 검색 사용 (오류 1011 발생 시 자동 해제됨)</label>
+      </div>
+      <div class="check-row">
+        <input type="checkbox" id="cfgGreetCam" />
+        <label for="cfgGreetCam">가까이 오면 먼저 인사 (전면 카메라 움직임 감지)</label>
+      </div>
+      <div class="check-row">
+        <input type="checkbox" id="cfgVisionCam" />
+        <label for="cfgVisionCam">"내 모습 어때?" 카메라로 보기 (키워드 발화 시 8초 전송)</label>
+      </div>
+
+      <div class="btn-row">
+        <button class="btn btn-primary" onclick="saveSettings()">저장 후 닫기</button>
+        <button class="btn btn-secondary" onclick="openParentLogs()">🔒 부모용 대화 기록</button>
+        <button class="btn btn-danger" onclick="clearCurrentHistory()">현재 아이 기억 지우기</button>
+        <button class="btn btn-secondary" onclick="closeSettings()">취소</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 부모용 대화 기록 모달 -->
+  <div id="parentModal" class="modal-backdrop">
+    <div class="modal-card" onclick="event.stopPropagation()">
+      <h2>🔒 부모용 지난 대화 기록</h2>
+      <div class="btn-row" style="margin-top:0; margin-bottom:10px;">
+        <button class="btn btn-secondary" onclick="renderParentLogs(1)">아이 1 기록 보기</button>
+        <button class="btn btn-secondary" onclick="renderParentLogs(2)">아이 2 기록 보기</button>
+        <button class="btn btn-danger" onclick="clearAllHistory()">전체 기록 삭제</button>
+      </div>
+      <div id="parentLogList" class="log-list"></div>
+      <div class="btn-row">
+        <button class="btn btn-primary" onclick="closeParentLogs()">닫기</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+/* =========================================================
+ * 1. 설정 및 상태 관리
+ * ========================================================= */
+const LS_PREFIX = 'creeper_';
+const DEFAULT_CFG = {
+  apiKey: '',
+  model: 'gemini-3.1-flash-live-preview',
+  voice: 'Aoede',
+  child1: '딸(아이1)',
+  child2: '아들(아이2)',
+  city: '청주시',
+  pin: '0000',
+  persona: '너는 마인크래프트 크리퍼 모양의 다정하고 유쾌한 로봇 친구야. 초등학생 눈높이에 맞춰 2~3문장 이내로 짧고 재미있게 한국어로 대답해.',
+  useSearch: false,
+  greetCam: false,
+  visionCam: false,
+  activeChild: 1
+};
+
+let cfg = loadConfig();
+let appState = 'idle'; // idle | connecting | listening | speaking | sleeping | error
+let ws = null;
+let audioCtx = null;
+let micStream = null;
+let micProcessor = null;
+let analyser = null;
+let nextPlayTime = 0;
+let activeSources = [];
+
+// 타이머 및 플래그
+let lastActivityTime = Date.now();
+let blinkTimer = 0;
+let isBlinking = false;
+let headTilt = 0;
+let mouthOpen = 0;
+let userCaptionTimer = null;
+let aiCaptionTimer = null;
+let lastGreetTime = 0;
+let greetSilenceTimer = null;
+let visionInterval = null;
+let visionStopTimer = null;
+let motionInterval = null;
+let prevGrayFrame = null;
+let motionStreak = 0;
+let retryFlags = { disableSearch: false, disableLang: false };
+
+// 외부 데이터 캐시
+let cachedWeatherText = '';
+let cachedMealText = '';
+
+function loadConfig() {
+  const saved = {};
+  for (const k of Object.keys(DEFAULT_CFG)) {
+    const raw = localStorage.getItem(LS_PREFIX + k);
+    if (raw !== null) {
+      if (typeof DEFAULT_CFG[k] === 'boolean') saved[k] = (raw === 'true');
+      else if (typeof DEFAULT_CFG[k] === 'number') saved[k] = Number(raw);
+      else saved[k] = raw;
+    }
+  }
+  return { ...DEFAULT_CFG, ...saved };
+}
+
+function persistConfig() {
+  for (const [k, v] of Object.entries(cfg)) {
+    localStorage.setItem(LS_PREFIX + k, String(v));
+  }
+  updateProfileButton();
+}
+
+function updateProfileButton() {
+  const name = cfg.activeChild === 1 ? cfg.child1 : cfg.child2;
+  const icon = cfg.activeChild === 1 ? '👧' : '👦';
+  document.getElementById('profileBtn').textContent = `${icon} ${name}`;
+}
+
+/* =========================================================
+ * 2. 대화 기억 (아이 1 / 아이 2 분리 저장)
+ * ========================================================= */
+function getHistoryKey(childNum = cfg.activeChild) {
+  return `${LS_PREFIX}history_child_${childNum}`;
+}
+
+function loadHistory(childNum = cfg.activeChild) {
+  try {
+    return JSON.parse(localStorage.getItem(getHistoryKey(childNum)) || '[]');
+  } catch { return []; }
+}
+
+function appendHistory(role, text) {
+  const clean = text.trim();
+  if (!clean) return;
+  const list = loadHistory();
+  const now = new Date();
+  const stamp = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')} ${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
+  // 직전 항목이 같은 화자면 이어붙이기
+  if (list.length > 0 && list[list.length - 1].role === role && (Date.now() - (list[list.length - 1].ts || 0) < 8000)) {
+    list[list.length - 1].text += ' ' + clean;
+    list[list.length - 1].ts = Date.now();
+  } else {
+    list.push({ time: stamp, role, text: clean, ts: Date.now() });
+  }
+  while (list.length > 200) list.shift();
+  localStorage.setItem(getHistoryKey(), JSON.stringify(list));
+}
+
+function buildMemoryPrompt() {
+  const list = loadHistory().slice(-60);
+  if (list.length === 0) return '아직 이전 대화 기록이 없습니다. 반갑게 첫인사를 나누세요.';
+  let lines = [];
+  let totalLen = 0;
+  for (let i = list.length - 1; i >= 0; i--) {
+    const item = list[i];
+    const line = `[${item.time}] ${item.role === 'user' ? '아이' : '크리퍼'}: ${item.text}`;
+    if (totalLen + line.length > 5000) break;
+    lines.unshift(line);
+    totalLen += line.length;
+  }
+  return lines.join('\n');
+}
+
+/* =========================================================
+ * 3. 날씨 (Open-Meteo) & 새터초등학교 급식 (NEIS)
+ * ========================================================= */
+async function fetchWeather() {
+  const city = (cfg.city || '청주시').trim();
+  const candidates = [city];
+  if (city === '서울') candidates.push('서울특별시');
+  if (city === '청주') candidates.push('청주시');
+  if (city.endsWith('구')) candidates.push('성남시', '청주시', '서울특별시');
+
+  for (const q of candidates) {
+    try {
+      const geoRes = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=1&language=ko&format=json`);
+      const geo = await geoRes.json();
+      if (geo.results && geo.results.length > 0) {
+        const { latitude, longitude, name } = geo.results[0];
+        const wRes = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&current=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=Asia%2FSeoul&forecast_days=2`);
+        const w = await wRes.json();
+        const codeMap = (c) => {
+          if (c === 0) return '맑음';
+          if (c <= 3) return '구름 조금/흐림';
+          if (c >= 51 && c <= 67) return '비';
+          if (c >= 71 && c <= 77) return '눈';
+          if (c >= 80) return '소나기';
+          return '흐림';
+        };
+        cachedWeatherText = `[${name} 날씨] 현재 ${w.current.temperature_2m}°C(${codeMap(w.current.weather_code)}), 오늘 최고 ${w.daily.temperature_2m_max[0]}°C / 최저 ${w.daily.temperature_2m_min[0]}°C(${codeMap(w.daily.weather_code[0])}), 내일 최고 ${w.daily.temperature_2m_max[1]}°C / 최저 ${w.daily.temperature_2m_min[1]}°C(${codeMap(w.daily.weather_code[1])}).`;
+        return;
+      }
+    } catch (e) { console.warn('날씨 조회 실패:', e); }
+  }
+  cachedWeatherText = '날씨 정보를 가져오지 못했습니다.';
+}
+
+async function fetchSchoolMeals() {
+  try {
+    const start = new Date();
+    const end = new Date();
+    end.setDate(start.getDate() + 4);
+    const fmt = (d) => `${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}${String(d.getDate()).padStart(2,'0')}`;
+    const url = `https://open.neis.go.kr/hub/mealServiceDietInfo?Type=json&ATPT_OFCDC_SC_CODE=M10&SD_SCHUL_CODE=8011184&MLSV_FROM_YMD=${fmt(start)}&MLSV_TO_YMD=${fmt(end)}`;
+    const res = await fetch(url);
+    const data = await res.json();
+    const rows = data?.mealServiceDietInfo?.[1]?.row;
+    if (!rows || rows.length === 0) {
+      cachedMealText = '향후 5일간 등록된 새터초등학교 급식 정보가 없습니다(주말/방학 등).';
+      return;
+    }
+    const formatted = rows.map(r => {
+      const ymd = r.MLSV_YMD;
+      const dateStr = `${ymd.slice(4,6)}월 ${ymd.slice(6,8)}일`;
+      const cleanMenu = r.DDISH_NM
+        .replace(/<br\/>/gi, ', ')
+        .replace(/\([0-9.]+\)/g, '') // 알레르기 번호 제거
+        .replace(/\s+/g, ' ')
+        .trim();
+      return `- ${dateStr}: ${cleanMenu}`;
+    }).join('\n');
+    cachedMealText = `[충북 청주 새터초등학교 점심 급식]\n${formatted}`;
+  } catch (e) {
+    console.warn('급식 조회 실패:', e);
+    cachedMealText = '급식 정보를 불러오지 못했습니다.';
+  }
+}
+
+/* =========================================================
+ * 4. Gemini Live API WebSocket 연결 및 오디오 처리
+ * ========================================================= */
+function buildSystemInstruction() {
+  const childName = cfg.activeChild === 1 ? cfg.child1 : cfg.child2;
+  return [
+    cfg.persona,
+    `지금 대화하는 아이의 이름은 "${childName}"입니다. 다정하게 이름을 불러주세요.`,
+    `[안전 규칙] 아이가 집 주소, 아파트 동·호수, 부모님 전화번호, 비밀번호 같은 개인정보를 말하려고 하면 "그런 중요한 비밀은 우리 둘만 알고 있자!"라며 다정하게 말리고 다른 주제로 돌리세요.`,
+    `[실시간 생활 정보]\n${cachedWeatherText}\n${cachedMealText}`,
+    `[지난 대화 기억 (자연스럽게 이어서 대화하세요)]\n${buildMemoryPrompt()}`
+  ].join('\n\n');
+}
+
+async function startConversation(isAutoGreet = false) {
+  if (!cfg.apiKey) {
+    alert('먼저 오른쪽 위 [⚙ 설정]에서 Gemini API 키를 입력해 주세요!');
+    openSettings();
+    return;
+  }
+  if (ws) return;
+
+  lastActivityTime = Date.now();
+  setState('connecting', '연결하는 중...');
+  requestWakeLock();
+
+  // 날씨와 급식 병렬 조회
+  await Promise.all([fetchWeather(), fetchSchoolMeals()]);
+
+  // AudioContext 준비 (사용자 제스처 이후 실행)
+  if (!audioCtx) {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 24000 });
+  }
+  if (audioCtx.state === 'suspended') await audioCtx.resume();
+
+  if (!analyser) {
+    analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 256;
+    analyser.connect(audioCtx.destination);
+  }
+
+  // 마이크 획득
+  try {
+    micStream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+    });
+  } catch (err) {
+    setState('error', '마이크 권한이 거부되었거나 HTTPS 주소가 아닙니다.');
+    return;
+  }
+
+  const wsUrl = `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${encodeURIComponent(cfg.apiKey.trim())}`;
+  ws = new WebSocket(wsUrl);
+
+  ws.onopen = () => {
+    const setupMsg = {
+      setup: {
+        model: `models/${cfg.model.trim()}`,
+        generationConfig: {
+          responseModalities: ['AUDIO'],
+          speechConfig: {
+            voiceConfig: { prebuiltVoiceConfig: { voiceName: cfg.voice } }
+          }
+        },
+        systemInstruction: {
+          parts: [{ text: buildSystemInstruction() }]
+        },
+        inputAudioTranscription: {},
+        outputAudioTranscription: {}
+      }
+    };
+    if (!retryFlags.disableLang) {
+      setupMsg.setup.generationConfig.speechConfig.languageCode = 'ko-KR';
+    }
+    if (cfg.useSearch && !retryFlags.disableSearch) {
+      setupMsg.setup.tools = [{ googleSearch: {} }];
+    }
+    ws.send(JSON.stringify(setupMsg));
+  };
+
+  ws.onmessage = async (event) => {
+    let rawText = '';
+    if (event.data instanceof Blob) rawText = await event.data.text();
+    else rawText = event.data;
+
+    let msg;
+    try { msg = JSON.parse(rawText); } catch { return; }
+
+    if (msg.setupComplete) {
+      retryFlags = { disableSearch: false, disableLang: false };
+      setState('listening', '듣고 있어요! 말해보세요');
+      startMicStreaming();
+
+      if (isAutoGreet) {
+        ws.send(JSON.stringify({
+          realtimeInput: { text: '아이가 가까이 다가왔어! 반갑게 이름을 부르며 먼저 인사해줘.' }
+        }));
+        resetGreetSilenceTimer();
+      }
+    }
+
+    const sc = msg.serverContent;
+    if (sc) {
+      if (sc.interrupted) {
+        stopAudioPlayback();
+        setState('listening', '듣고 있어요!');
+      }
+
+      if (sc.modelTurn && sc.modelTurn.parts) {
+        for (const part of sc.modelTurn.parts) {
+          if (part.inlineData && part.inlineData.data) {
+            lastActivityTime = Date.now();
+            clearTimeout(greetSilenceTimer);
+            setState('speaking', '말하는 중...');
+            playPcm24k(part.inlineData.data);
+          }
+        }
+      }
+
+      if (sc.inputTranscription && sc.inputTranscription.text) {
+        handleUserTranscription(sc.inputTranscription.text);
+      }
+      if (sc.outputTranscription && sc.outputTranscription.text) {
+        handleAiTranscription(sc.outputTranscription.text);
+      }
+
+      if (sc.turnComplete) {
+        setTimeout(() => {
+          if (appState === 'speaking') setState('listening', '듣고 있어요!');
+        }, 400);
+      }
+    }
+  };
+
+  ws.onerror = () => {
+    setState('error', '연결 오류가 발생했어요');
+  };
+
+  ws.onclose = (ev) => {
+    const code = ev.code;
+    cleanupConnection();
+    // 1011 / 1007 자동 복구 재시도
+    if (code === 1011 && cfg.useSearch && !retryFlags.disableSearch) {
+      retryFlags.disableSearch = true;
+      startConversation(isAutoGreet);
+      return;
+    }
+    if ((code === 1007 || code === 1011) && !retryFlags.disableLang) {
+      retryFlags.disableLang = true;
+      startConversation(isAutoGreet);
+      return;
+    }
+    if (appState !== 'sleeping') {
+      setState('idle', '대화가 종료되었어요 (터치하여 시작)');
+    }
+  };
+}
+
+function stopConversation(toSleep = false) {
+  cleanupConnection();
+  stopVisionBurst();
+  setState(toSleep ? 'sleeping' : 'idle', toSleep ? '쿨쿨 잠자는 중... (터치하면 깨어나요)' : '화면을 터치하면 대화가 시작돼요');
+}
+
+function cleanupConnection() {
+  if (ws) {
+    try { ws.onclose = null; ws.close(); } catch {}
+    ws = null;
+  }
+  if (micProcessor) {
+    try { micProcessor.disconnect(); } catch {}
+    micProcessor = null;
+  }
+  if (micStream) {
+    micStream.getTracks().forEach(t => t.stop());
+    micStream = null;
+  }
+  clearTimeout(greetSilenceTimer);
+  stopAudioPlayback();
+}
+
+/* =========================================================
+ * 5. 마이크 16kHz PCM 전송 & 24kHz PCM 재생
+ * ========================================================= */
+function startMicStreaming() {
+  if (!audioCtx || !micStream) return;
+  const source = audioCtx.createMediaStreamSource(micStream);
+  const bufferSize = 4096;
+  micProcessor = audioCtx.createScriptProcessor(bufferSize, 1, 1);
+
+  let pcmAccumulator = [];
+  const targetRate = 16000;
+  const ratio = audioCtx.sampleRate / targetRate;
+
+  micProcessor.onaudioprocess = (e) => {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    const input = e.inputBuffer.getChannelData(0);
+
+    // 간단한 볼륨 체크로 무반응 타이머 갱신
+    let sum = 0;
+    for (let i = 0; i < input.length; i++) sum += input[i] * input[i];
+    if (Math.sqrt(sum / input.length) > 0.02) {
+      lastActivityTime = Date.now();
+      clearTimeout(greetSilenceTimer);
+    }
+
+    // 다운샘플링 (현재 샘플레이트 -> 16kHz)
+    for (let i = 0; i < input.length; i += ratio) {
+      const sample = Math.max(-1, Math.min(1, input[Math.floor(i)]));
+      pcmAccumulator.push(sample < 0 ? sample * 0x8000 : sample * 0x7FFF);
+    }
+
+    // 약 100ms(1600샘플)마다 전송
+    if (pcmAccumulator.length >= 1600) {
+      const int16 = new Int16Array(pcmAccumulator.splice(0, 1600));
+      const base64 = arrayBufferToBase64(int16.buffer);
+      ws.send(JSON.stringify({
+        realtimeInput: {
+          audio: { data: base64, mimeType: 'audio/pcm;rate=16000' }
+        }
+      }));
+    }
+  };
+
+  source.connect(micProcessor);
+  micProcessor.connect(audioCtx.destination);
+}
+
+function playPcm24k(base64Data) {
+  if (!audioCtx) return;
+  const bytes = base64ToUint8Array(base64Data);
+  const int16 = new Int16Array(bytes.buffer);
+  const float32 = new Float32Array(int16.length);
+  for (let i = 0; i < int16.length; i++) {
+    float32[i] = int16[i] / 32768.0;
+  }
+
+  const audioBuffer = audioCtx.createBuffer(1, float32.length, 24000);
+  audioBuffer.getChannelData(0).set(float32);
+
+  const src = audioCtx.createBufferSource();
+  src.buffer = audioBuffer;
+  src.connect(analyser);
+
+  const now = audioCtx.currentTime;
+  if (nextPlayTime < now) nextPlayTime = now;
+  src.start(nextPlayTime);
+  nextPlayTime += audioBuffer.duration;
+
+  activeSources.push(src);
+  src.onended = () => {
+    activeSources = activeSources.filter(s => s !== src);
+  };
+}
+
+function stopAudioPlayback() {
+  activeSources.forEach(s => { try { s.stop(); } catch {} });
+  activeSources = [];
+  nextPlayTime = 0;
+}
+
+/* =========================================================
+ * 6. 자막 처리 및 카메라 트리거 (인사 & 모습 보기)
+ * ========================================================= */
+const VISION_KEYWORDS = ['모습', '어때', '이거', '보여', '얼굴', '입고', '들고', '옷', '머리', '생겼'];
+
+function handleUserTranscription(text) {
+  // 한글, 영문, 숫자, 공백, 일반 문장부호 외 엉뚱한 언어 문자 필터링
+  const validPattern = /^[가-힣ㄱ-ㅎㅏ-ㅣa-zA-Z0-9\s.,?!~'"()\-]+$/;
+  if (!validPattern.test(text)) return;
+
+  lastActivityTime = Date.now();
+  clearTimeout(greetSilenceTimer);
+  appendHistory('user', text);
+
+  const el = document.getElementById('userBubble');
+  el.textContent = text;
+  el.style.display = 'block';
+  clearTimeout(userCaptionTimer);
+  userCaptionTimer = setTimeout(() => { el.style.display = 'none'; }, 5000);
+
+  // "내 모습 어때?" 카메라 보기 트리거
+  if (cfg.visionCam && VISION_KEYWORDS.some(kw => text.includes(kw))) {
+    triggerVisionBurst();
+  }
+}
+
+function handleAiTranscription(text) {
+  appendHistory('ai', text);
+  const el = document.getElementById('aiBubble');
+  if (el.style.display === 'none') el.textContent = text;
+  else el.textContent += text;
+
+  el.style.display = 'block';
+  clearTimeout(aiCaptionTimer);
+  aiCaptionTimer = setTimeout(() => {
+    el.style.display = 'none';
+    el.textContent = '';
+  }, 6500);
+}
+
+function resetGreetSilenceTimer() {
+  clearTimeout(greetSilenceTimer);
+  greetSilenceTimer = setTimeout(() => {
+    if (ws) stopConversation(false);
+  }, 30000); // 30초 침묵 시 종료
+}
+
+// 카메라 초기화 및 움직임 감지 (가까이 오면 먼저 인사)
+async function setupCameraLoop() {
+  clearInterval(motionInterval);
+  const video = document.getElementById('hiddenVideo');
+  const mCanvas = document.getElementById('motionCanvas');
+  const mCtx = mCanvas.getContext('2d', { willReadFrequently: true });
+
+  if (!cfg.greetCam && !cfg.visionCam) {
+    if (video.srcObject) {
+      video.srcObject.getTracks().forEach(t => t.stop());
+      video.srcObject = null;
+    }
+    return;
+  }
+
+  try {
+    if (!video.srcObject) {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 320, height: 240 } });
+      video.srcObject = stream;
+      await video.play();
+    }
+  } catch (e) {
+    console.warn('카메라 접근 실패:', e);
+    return;
+  }
+
+  if (cfg.greetCam) {
+    motionInterval = setInterval(() => {
+      if (ws || video.readyState < 2) return;
+      mCtx.drawImage(video, 0, 0, 64, 48);
+      const frame = mCtx.getImageData(0, 0, 64, 48).data;
+      const gray = new Uint8Array(64 * 48);
+      let sum = 0;
+      for (let i = 0; i < gray.length; i++) {
+        const g = (frame[i*4] + frame[i*4+1] + frame[i*4+2]) / 3;
+        gray[i] = g;
+        sum += g;
+      }
+      const avg = sum / gray.length;
+
+      if (prevGrayFrame) {
+        let diffPixels = 0;
+        for (let i = 0; i < gray.length; i++) {
+          // 조명 밝기 변화 보정 후 차이 계산
+          const normCur = gray[i] - avg;
+          if (Math.abs(normCur - prevGrayFrame[i]) > 28) diffPixels++;
+        }
+        const ratio = diffPixels / gray.length;
+        if (ratio > 0.10) {
+          motionStreak++;
+          if (motionStreak >= 2 && (Date.now() - lastGreetTime > 120000)) {
+            lastGreetTime = Date.now();
+            motionStreak = 0;
+            startConversation(true);
+          }
+        } else {
+          motionStreak = 0;
+        }
+      }
+      prevGrayFrame = new Float32Array(gray.length);
+      for (let i = 0; i < gray.length; i++) prevGrayFrame[i] = gray[i] - avg;
+    }, 600);
+  }
+}
+
+// 8초간 0.7초마다 JPEG 전송 ("내 모습 어때?")
+function triggerVisionBurst() {
+  stopVisionBurst();
+  const video = document.getElementById('hiddenVideo');
+  if (!video.srcObject || video.readyState < 2) return;
+
+  const snapCanvas = document.createElement('canvas');
+  snapCanvas.width = 320;
+  snapCanvas.height = 240;
+  const sCtx = snapCanvas.getContext('2d');
+
+  visionInterval = setInterval(() => {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    sCtx.drawImage(video, 0, 0, 320, 240);
+    const dataUrl = snapCanvas.toDataURL('image/jpeg', 0.65);
+    const base64 = dataUrl.split(',')[1];
+    ws.send(JSON.stringify({
+      realtimeInput: { video: { data: base64, mimeType: 'image/jpeg' } }
+    }));
+  }, 700);
+
+  visionStopTimer = setTimeout(stopVisionBurst, 8000);
+}
+
+function stopVisionBurst() {
+  clearInterval(visionInterval);
+  clearTimeout(visionStopTimer);
+  visionInterval = null;
+}
+
+/* =========================================================
+ * 7. 크리퍼 표정 Canvas 2D 애니메이션
+ * ========================================================= */
+const canvas = document.getElementById('faceCanvas');
+const ctx = canvas.getContext('2d');
+
+function resizeCanvas() {
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+}
+window.addEventListener('resize', resizeCanvas);
+resizeCanvas();
+
+function drawFace(ts) {
+  const w = canvas.width;
+  const h = canvas.height;
+  // 하단 24%는 자막 영역이므로 얼굴 중심을 위쪽 76% 중앙에 배치
+  const faceH = h * 0.76;
+  const cx = w / 2;
+  const cy = faceH / 2 + 10;
+  const unit = Math.min(w, faceH) * 0.14;
+
+  // 배경색 (상태별 미세 변화)
+  ctx.fillStyle = appState === 'sleeping' ? '#0d2b12' : (appState === 'error' ? '#5d1919' : '#2e7d32');
+  ctx.fillRect(0, 0, w, h);
+
+  // 크리퍼 픽셀 격자 질감 은은하게 추가
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.08)';
+  const grid = Math.max(24, Math.floor(unit * 0.6));
+  for (let gx = 0; gx < w; gx += grid) {
+    for (let gy = 0; gy < h; gy += grid) {
+      if (((gx / grid) + (gy / grid)) % 2 === 0) ctx.fillRect(gx, gy, grid, grid);
+    }
+  }
+
+  // 5분 무반응 체크 -> 잠자기 전환
+  if (appState !== 'sleeping' && (Date.now() - lastActivityTime > 300000)) {
+    if (ws) stopConversation(true);
+    else setState('sleeping', '쿨쿨 잠자는 중... (터치하면 깨어나요)');
+  }
+
+  // 눈 깜빡임 타이밍
+  if (appState === 'idle' || appState === 'listening') {
+    if (!isBlinking && ts - blinkTimer > 3200 + Math.random() * 2000) {
+      isBlinking = true;
+      blinkTimer = ts;
+    } else if (isBlinking && ts - blinkTimer > 160) {
+      isBlinking = false;
+      blinkTimer = ts;
+    }
+  } else {
+    isBlinking = false;
+  }
+
+  // 말하는 중 입 크기 계산 (AnalyserNode)
+  if (appState === 'speaking' && analyser) {
+    const arr = new Uint8Array(analyser.frequencyBinCount);
+    analyser.getByteFrequencyData(arr);
+    let vol = 0;
+    for (let i = 0; i < 20; i++) vol += arr[i];
+    mouthOpen = Math.min(1, (vol / 20) / 90);
+  } else {
+    mouthOpen *= 0.7;
+  }
+
+  ctx.save();
+  // 듣는 중 고개 갸웃
+  const targetTilt = appState === 'listening' ? 0.06 : 0;
+  headTilt += (targetTilt - headTilt) * 0.1;
+  ctx.translate(cx, cy);
+  ctx.rotate(headTilt);
+
+  const eyeOffsetX = unit * 1.45;
+  const eyeOffsetY = -unit * 0.65;
+  const eyeSize = unit * 1.15;
+
+  if (appState === 'sleeping') {
+    // 잠자는 표정 (- - 감은 눈 + 숨쉬는 작은 입 + z Z z)
+    ctx.fillStyle = '#08140a';
+    ctx.fillRect(-eyeOffsetX - eyeSize/2, eyeOffsetY, eyeSize, eyeSize * 0.22);
+    ctx.fillRect(eyeOffsetX - eyeSize/2, eyeOffsetY, eyeSize, eyeSize * 0.22);
+
+    const breath = Math.sin(ts / 600) * 6;
+    ctx.fillRect(-unit * 0.4, unit * 0.85, unit * 0.8, unit * 0.35 + breath);
+
+    // 떠오르는 z Z z
+    ctx.fillStyle = '#a5d6a7';
+    ctx.font = `bold ${Math.floor(unit * 0.45)}px sans-serif`;
+    const floatY = (ts / 40) % 60;
+    ctx.fillText('z', eyeOffsetX + unit * 0.7, eyeOffsetY - floatY * 0.5);
+    ctx.fillText('Z', eyeOffsetX + unit * 1.1, eyeOffsetY - unit * 0.5 - floatY);
+  } else if (appState === 'connecting') {
+    // 연결 중 점 3개
+    ctx.fillStyle = '#111';
+    for (let i = -1; i <= 1; i++) {
+      const bounce = Math.sin(ts / 200 + i) * 10;
+      ctx.beginPath();
+      ctx.arc(i * unit * 1.1, bounce, unit * 0.28, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (appState === 'speaking') {
+    // 말하는 중 (^ ^ 눈웃음 + 분홍 볼 + 소리 크기에 맞춰 열리는 크리퍼 입)
+    ctx.strokeStyle = '#111';
+    ctx.lineWidth = unit * 0.26;
+    ctx.lineCap = 'square';
+    for (const dir of [-1, 1]) {
+      const ex = dir * eyeOffsetX;
+      ctx.beginPath();
+      ctx.moveTo(ex - eyeSize * 0.45, eyeOffsetY + eyeSize * 0.25);
+      ctx.lineTo(ex, eyeOffsetY - eyeSize * 0.25);
+      ctx.lineTo(ex + eyeSize * 0.45, eyeOffsetY + eyeSize * 0.25);
+      ctx.stroke();
+    }
+    // 분홍 볼
+    ctx.fillStyle = 'rgba(255, 138, 128, 0.65)';
+    ctx.fillRect(-eyeOffsetX - eyeSize * 0.4, eyeOffsetY + eyeSize * 0.65, eyeSize * 0.7, eyeSize * 0.32);
+    ctx.fillRect(eyeOffsetX - eyeSize * 0.3, eyeOffsetY + eyeSize * 0.65, eyeSize * 0.7, eyeSize * 0.32);
+
+    // 크리퍼 입 + 움직이는 입속
+    drawCreeperMouth(ctx, unit, mouthOpen);
+  } else {
+    // 대기 / 듣는 중 / 오류
+    const scaleY = isBlinking ? 0.12 : (appState === 'listening' ? 1.12 : 1.0);
+    const lookUp = appState === 'listening' ? -unit * 0.15 : 0;
+
+    ctx.fillStyle = '#111';
+    // 왼쪽·오른쪽 눈
+    ctx.fillRect(-eyeOffsetX - eyeSize/2, eyeOffsetY + lookUp - (eyeSize * scaleY)/2, eyeSize, eyeSize * scaleY);
+    ctx.fillRect(eyeOffsetX - eyeSize/2, eyeOffsetY + lookUp - (eyeSize * scaleY)/2, eyeSize, eyeSize * scaleY);
+
+    // 흰색 눈동자 반짝임 (듣는 중일 때 강조)
+    if (!isBlinking) {
+      ctx.fillStyle = '#fff';
+      const pupil = appState === 'listening' ? eyeSize * 0.34 : eyeSize * 0.22;
+      ctx.fillRect(-eyeOffsetX - eyeSize * 0.25, eyeOffsetY + lookUp - eyeSize * 0.25, pupil, pupil);
+      ctx.fillRect(eyeOffsetX - eyeSize * 0.25, eyeOffsetY + lookUp - eyeSize * 0.25, pupil, pupil);
+    }
+
+    // 입
+    if (appState === 'listening') {
+      ctx.fillStyle = '#111';
+      ctx.fillRect(-unit * 0.45, unit * 0.75, unit * 0.9, unit * 0.55);
+    } else {
+      drawCreeperMouth(ctx, unit, 0);
+    }
+  }
+
+  ctx.restore();
+  requestAnimationFrame(drawFace);
+}
+
+function drawCreeperMouth(ctx, unit, openRatio) {
+  ctx.fillStyle = '#111';
+  const my = unit * 0.45;
+  // 크리퍼 고유 ㄷ자 변형 입
+  ctx.fillRect(-unit * 0.65, my, unit * 1.3, unit * 0.65);
+  ctx.fillRect(-unit * 1.15, my + unit * 0.35, unit * 0.5, unit * 0.95);
+  ctx.fillRect(unit * 0.65, my + unit * 0.35, unit * 0.5, unit * 0.95);
+
+  if (openRatio > 0.08) {
+    ctx.fillStyle = '#d32f2f';
+    const openH = unit * 0.65 * openRatio;
+    ctx.fillRect(-unit * 0.45, my + unit * 0.35, unit * 0.9, openH);
+  }
+}
+
+requestAnimationFrame(drawFace);
+
+/* =========================================================
+ * 8. 사용자 입력 (터치, 키보드, 프로필 전환, 설정/부모 모달)
+ * ========================================================= */
+function setState(newState, badgeText) {
+  appState = newState;
+  if (badgeText) document.getElementById('statusBadge').textContent = badgeText;
+}
+
+function toggleConversation() {
+  lastActivityTime = Date.now();
+  if (appState === 'sleeping') {
+    setState('idle', '깨어났어요! 한 번 더 누르면 대화 시작');
+    return;
+  }
+  if (ws || appState === 'connecting' || appState === 'listening' || appState === 'speaking') {
+    stopConversation(false);
+  } else {
+    startConversation(false);
+  }
+}
+
+canvas.addEventListener('click', toggleConversation);
+window.addEventListener('keydown', (e) => {
+  if (document.getElementById('settingsModal').style.display === 'flex' ||
+      document.getElementById('parentModal').style.display === 'flex') return;
+  if (e.code === 'Space' || e.code === 'Enter') {
+    e.preventDefault();
+    toggleConversation();
+  }
+});
+
+function switchProfile(e) {
+  e.stopPropagation();
+  if (ws) stopConversation(false);
+  cfg.activeChild = cfg.activeChild === 1 ? 2 : 1;
+  persistConfig();
+  const name = cfg.activeChild === 1 ? cfg.child1 : cfg.child2;
+  setState('idle', `${name} 모드로 전환되었어요`);
+}
+
+function openSettings(e) {
+  if (e) e.stopPropagation();
+  document.getElementById('cfgApiKey').value = cfg.apiKey;
+  document.getElementById('cfgModel').value = cfg.model;
+  document.getElementById('cfgVoice').value = cfg.voice;
+  document.getElementById('cfgChild1').value = cfg.child1;
+  document.getElementById('cfgChild2').value = cfg.child2;
+  document.getElementById('cfgCity').value = cfg.city;
+  document.getElementById('cfgPin').value = cfg.pin;
+  document.getElementById('cfgPersona').value = cfg.persona;
+  document.getElementById('cfgSearch').checked = cfg.useSearch;
+  document.getElementById('cfgGreetCam').checked = cfg.greetCam;
+  document.getElementById('cfgVisionCam').checked = cfg.visionCam;
+  document.getElementById('settingsModal').style.display = 'flex';
+}
+
+function closeSettings() {
+  document.getElementById('settingsModal').style.display = 'none';
+}
+
+function saveSettings() {
+  cfg.apiKey = document.getElementById('cfgApiKey').value.trim();
+  cfg.model = document.getElementById('cfgModel').value.trim() || DEFAULT_CFG.model;
+  cfg.voice = document.getElementById('cfgVoice').value;
+  cfg.child1 = document.getElementById('cfgChild1').value.trim() || '딸(아이1)';
+  cfg.child2 = document.getElementById('cfgChild2').value.trim() || '아들(아이2)';
+  cfg.city = document.getElementById('cfgCity').value.trim() || '청주시';
+  cfg.pin = document.getElementById('cfgPin').value.trim() || '0000';
+  cfg.persona = document.getElementById('cfgPersona').value.trim();
+  cfg.useSearch = document.getElementById('cfgSearch').checked;
+  cfg.greetCam = document.getElementById('cfgGreetCam').checked;
+  cfg.visionCam = document.getElementById('cfgVisionCam').checked;
+
+  persistConfig();
+  closeSettings();
+  setupCameraLoop();
+}
+
+function clearCurrentHistory() {
+  const name = cfg.activeChild === 1 ? cfg.child1 : cfg.child2;
+  if (confirm(`${name}의 지난 대화 기억을 모두 지울까요?`)) {
+    localStorage.removeItem(getHistoryKey());
+    alert('기억을 지웠습니다.');
+  }
+}
+
+/* 부모용 대화 기록 모달 */
+function openParentLogs() {
+  const inputPin = prompt('부모용 잠금 비밀번호(4자리)를 입력하세요:');
+  if (inputPin !== cfg.pin) {
+    alert('비밀번호가 일치하지 않습니다.');
+    return;
+  }
+  closeSettings();
+  renderParentLogs(cfg.activeChild);
+  document.getElementById('parentModal').style.display = 'flex';
+}
+
+function closeParentLogs() {
+  document.getElementById('parentModal').style.display = 'none';
+}
+
+function renderParentLogs(childNum) {
+  const name = childNum === 1 ? cfg.child1 : cfg.child2;
+  const list = loadHistory(childNum);
+  const box = document.getElementById('parentLogList');
+  if (list.length === 0) {
+    box.innerHTML = `<p style="color:#aaa;">[${name}] 저장된 대화 기록이 없습니다.</p>`;
+    return;
+  }
+  box.innerHTML = `<h3 style="margin-bottom:8px; color:#aed581;">[${name}] 최근 대화 (${list.length}건)</h3>` +
+    list.slice().reverse().map(item => `
+      <div class="log-item">
+        <div class="log-time">${item.time} · ${item.role === 'user' ? name : '크리퍼 AI'}</div>
+        <div>${item.text}</div>
+      </div>
+    `).join('');
+}
+
+function clearAllHistory() {
+  if (confirm('아이 1과 아이 2의 모든 대화 기록을 영구 삭제할까요?')) {
+    localStorage.removeItem(getHistoryKey(1));
+    localStorage.removeItem(getHistoryKey(2));
+    renderParentLogs(cfg.activeChild);
+  }
+}
+
+/* =========================================================
+ * 9. Wake Lock (화면 꺼짐 방지) 및 유틸리티
+ * ========================================================= */
+async function requestWakeLock() {
+  try {
+    if ('wakeLock' in navigator) await navigator.wakeLock.request('screen');
+  } catch {}
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') requestWakeLock();
+});
+
+function arrayBufferToBase64(buffer) {
+  let binary = '';
+  const bytes = new Uint8Array(buffer);
+  for (let i = 0; i < bytes.byteLength; i++) binary += String.fromCharCode(bytes[i]);
+  return btoa(binary);
+}
+
+function base64ToUint8Array(base64) {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+// 초기 실행
+updateProfileButton();
+setupCameraLoop();
+</script>
+</body>
+</html>
